@@ -1,5 +1,15 @@
 # 更新日志
 
+## 0.2.1 — 2026-11-23
+
+### 修复
+
+- **程序驻留时阻止系统空闲睡眠**。活动的选项从 `userInitiated` 改为 `userInitiatedAllowingIdleSystemSleep`。
+  按 Apple 的定义，`userInitiated` = `userInitiatedAllowingIdleSystemSleep | idleSystemSleepDisabled`，
+  它自带「禁止空闲睡眠」，导致合盖/锁屏期间 Mac 仍被钉在清醒状态，`pmset` 里能看到本进程
+  持续持有 `PreventUserIdleSystemSleep`，屏幕使用时间也被算成十几个小时。
+  修正后只防 App Nap 降频，不再干预系统睡眠。
+
 ## 0.2 — 2026-11-23
 
 ### 新增

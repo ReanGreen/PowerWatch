@@ -39,11 +39,15 @@ final class PowerModel: ObservableObject {
 
     func start() {
         // 菜单栏 app 没有窗口，系统会把它判为“不可见”从而降频定时器（App Nap），
-        // 表现就是数字十几秒才动一次。声明 userInitiated 活动可避免被节流。
+        // 表现就是数字十几秒才动一次。声明活动可避免被节流。
+        //
+        // 这里必须用 userInitiatedAllowingIdleSystemSleep，不能用 userInitiated：
+        // 后者的定义是 `userInitiatedAllowingIdleSystemSleep | idleSystemSleepDisabled`，
+        // 会连带禁止系统空闲睡眠——一个看功耗的工具把整机钉醒，是彻底的自我否定。
         if activity == nil {
             activity = ProcessInfo.processInfo.beginActivity(
-                options: [.userInitiated],
-                reason: "实时电源状态监控"
+                options: [.userInitiatedAllowingIdleSystemSleep],
+                reason: "菜单栏刷新（不阻止系统睡眠）"
             )
         }
 
