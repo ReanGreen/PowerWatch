@@ -51,15 +51,11 @@ final class StatusItemController: NSObject {
             text = "— W"
         }
 
-        // 与面板同一套语义：充电绿、取电红、挂空灰。
-        // 旧版充电时用 labelColor，和普通文字同色，等于没有状态信号。
-        let color: NSColor
-        switch model.state {
-        case .discharging: color = .systemRed
-        case .charging:    color = .systemGreen
-        case .idle:        color = .secondaryLabelColor
-        case .unknown:     color = .tertiaryLabelColor
-        }
+        // 与面板同一套语义（充电绿、取电红、挂空灰），但**大幅降饱和**：
+        // 菜单栏是常驻元素，系统级的高饱和绿/红会一直抢占注意力。
+        // 面板是用户主动打开的，那边继续用 systemGreen / systemRed。
+        let isDark = button.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let color = Self.menuBarColor(for: model.state, isDark: isDark)
 
         // 只显示瓦数：系统自带的电池图标已经给出电量，再放一个等于重复。
         button.attributedTitle = NSAttributedString(
@@ -69,6 +65,27 @@ final class StatusItemController: NSObject {
                 .foregroundColor: color
             ]
         )
+    }
+
+    // MARK: - 菜单栏配色
+
+    /// 低饱和版本。浅色菜单栏用更深的色值保证可读，深色菜单栏用更亮的色值，
+    /// 免得暗绿糊在深色背景里。取的是 button 的实际外观，切换深浅色后 2 秒内跟上。
+    private static func menuBarColor(for state: PowerState, isDark: Bool) -> NSColor {
+        switch state {
+        case .charging:
+            return isDark
+                ? NSColor(srgbRed: 0.47, green: 0.66, blue: 0.51, alpha: 1)
+                : NSColor(srgbRed: 0.29, green: 0.45, blue: 0.33, alpha: 1)
+        case .discharging:
+            return isDark
+                ? NSColor(srgbRed: 0.78, green: 0.49, blue: 0.49, alpha: 1)
+                : NSColor(srgbRed: 0.62, green: 0.35, blue: 0.35, alpha: 1)
+        case .idle:
+            return .secondaryLabelColor
+        case .unknown:
+            return .tertiaryLabelColor
+        }
     }
 
     @objc private func handleClick() {
