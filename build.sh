@@ -32,6 +32,7 @@ rm -f "$APP/Contents/MacOS/${NAME}"
 cp "$STAGE/${NAME}.app/Contents/MacOS/${NAME}" "$APP/Contents/MacOS/${NAME}"
 cp Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+cp LICENSE "$APP/Contents/Resources/LICENSE"
 
 # 签名失败不再被吞掉：吞掉会让"系统设置里登录项异常"变成一个查不到根因的谜。
 if ! codesign --force --sign - "$APP" 2>&1; then

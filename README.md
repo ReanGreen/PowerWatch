@@ -4,7 +4,7 @@ macOS 菜单栏电源监控：系统负载、适配器输入功率、电池充�
 
 数据全部来自本机 IORegistry，无第三方依赖、无联网、无特权。
 
-当前版本 **0.2.5**，版本历史见 [CHANGELOG.md](CHANGELOG.md)。
+当前版本 **0.2.6**，版本历史见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 下载与安装
 
@@ -64,6 +64,8 @@ macOS 菜单栏电源监控：系统负载、适配器输入功率、电池充�
 [MIT](LICENSE) © 2026 ReanGreen
 
 允许自由使用、修改、分发与商用，保留版权与许可声明即可；软件按「现状」提供，不承担担保责任。
+
+许可证全文随安装包分发，位于 `PowerWatch.app/Contents/Resources/LICENSE`。
 
 ## 卸载
 
