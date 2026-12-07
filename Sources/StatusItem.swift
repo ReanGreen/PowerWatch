@@ -1,12 +1,13 @@
 import AppKit
 import SwiftUI
 
-final class StatusItemController: NSObject {
+final class StatusItemController: NSObject, NSPopoverDelegate {
 
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let popover = NSPopover()
     private let model: PowerModel
     private let login = LoginModel()
+    private var outsideClickMonitor: Any?
 
     /// 右键菜单：面板里找退出太隐晦，这里给一个明确的入口。
     private lazy var contextMenu: NSMenu = {
@@ -36,9 +37,51 @@ final class StatusItemController: NSObject {
         popover.contentViewController = hosting
         popover.behavior = .transient
         popover.animates = false
+        popover.delegate = self
+
+        // .transient 的「点外面就关」只在应用内部可靠。菜单栏 app 把自己激活成前台后，
+        // 点击 Safari 这类跨应用切换经常收不到关闭事件，面板就挂在那儿挡视线。
+        // 这里再加两道路径，任一生效即可关闭：
+        //   1) 本应用失活（切到别的 app）——不需要任何系统权限；
+        //   2) 全局鼠标按下（点到桌面、别的窗口）——兜底，防止失活通知漏发。
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(applicationDidResignActive),
+            name: NSApplication.didResignActiveNotification,
+            object: nil
+        )
 
         model.onUpdate = { [weak self] in self?.refresh() }
         refresh()
+    }
+
+    // MARK: - 面板关闭
+
+    @objc private func applicationDidResignActive() {
+        if popover.isShown { popover.performClose(nil) }
+    }
+
+    private func startOutsideClickMonitor() {
+        stopOutsideClickMonitor()
+        outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown]
+        ) { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self, self.popover.isShown else { return }
+                self.popover.performClose(nil)
+            }
+        }
+    }
+
+    private func stopOutsideClickMonitor() {
+        if let monitor = outsideClickMonitor {
+            NSEvent.removeMonitor(monitor)
+            outsideClickMonitor = nil
+        }
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        stopOutsideClickMonitor()
     }
 
     private func refresh() {
@@ -107,10 +150,11 @@ final class StatusItemController: NSObject {
 
     @objc private func showPopover() {
         guard let button = statusItem.button else { return }
+        NSApp.activate(ignoringOtherApps: true)
         if !popover.isShown {
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            startOutsideClickMonitor()
         }
-        NSApp.activate(ignoringOtherApps: true)
     }
 
     @objc private func quit() {

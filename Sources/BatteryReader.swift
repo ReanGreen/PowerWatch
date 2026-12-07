@@ -16,6 +16,8 @@ struct PowerSnapshot: Equatable {
     var telemetrySystemPowerInMW: Int?
     var telemetrySystemVoltageMV: Int?
     var telemetrySystemCurrentMA: Int?
+    /// 系统这批遥测数据的生成时刻（Unix 秒）。实测每 60 秒推进一次，且相位固定。
+    var telemetryUpdateTime: Int?
 
     // 电源与电池状态
     var externalConnected: Bool = false
@@ -87,6 +89,13 @@ struct PowerSnapshot: Equatable {
         externalConnected && (telemetrySystemLoadMW ?? 0) > 0
     }
 
+    /// 由系统自报的 UpdateTime 推算下一次数据刷新时刻。
+    /// 周期不写死：调用方传入实测到的周期（首轮未知时用 60 秒兜底）。
+    func nextUpdateDate(period: TimeInterval) -> Date? {
+        guard let t = telemetryUpdateTime, t > 0 else { return nil }
+        return Date(timeIntervalSince1970: TimeInterval(t) + period)
+    }
+
     /// 人话版的充电状态 / 限充原因。
     /// 依据可观测信号排序判断，而不是硬解 NotChargingReason 位掩码——
     /// 苹果没有公开那张位表，猜出来的映射不如直接看现象可靠。
@@ -129,6 +138,13 @@ struct PowerSnapshot: Equatable {
         print("系统负载 W      \(systemWatts.map { String(format: "%.2f", $0) } ?? "—")  \(systemLoadIsMeasured ? "(遥测)" : "(推算/上限)")")
         print("遥测 Load mW    \(s(telemetrySystemLoadMW))")
         print("遥测 PowerIn mW \(s(telemetrySystemPowerInMW))")
+        if let t = telemetryUpdateTime {
+            let f = DateFormatter()
+            f.dateFormat = "HH:mm:ss"
+            print("系统刷新时刻    \(f.string(from: Date(timeIntervalSince1970: TimeInterval(t))))  (\(t))")
+        } else {
+            print("系统刷新时刻    —")
+        }
         print("电量 %          \(s(chargePercent))")
         print("循环次数        \(s(cycleCount))")
         print("设计容量 mAh    \(s(designCapacityMAh))")
@@ -159,7 +175,8 @@ enum BatteryReader {
 
         // 电池包节点单独取：Temperature / CycleCount 这些寄存器级字段在这里，
         // 不在 AppleSmartBattery 本身。按类名定位而不是靠遍历顺序，结果才稳定。
-        let packBattery = packDictionary(service).flatMap { $0["BatteryData"] as? [String: Any] }
+        let pack = packDictionary(service)
+        let packBattery = pack.flatMap { $0["BatteryData"] as? [String: Any] }
 
         /// 按显式优先级取第一个存在的路径；最后才到电池包字典里找。
         /// 不用广度递归猜，避免同名键在不同层级给出不同含义时读数每次启动都跳。
@@ -190,6 +207,13 @@ enum BatteryReader {
             snap.telemetrySystemVoltageMV = int(telemetry["SystemVoltageIn"])
             snap.telemetrySystemCurrentMA = int(telemetry["SystemCurrentIn"])
         }
+
+        // 这批遥测的生成时刻。位置在版本间有出入：包节点上、BatteryData 里、
+        // 甚至 BatteryData/LifetimeData 里都见过，按优先级依次尝试。
+        snap.telemetryUpdateTime = int(pack?["UpdateTime"])
+            ?? int(packBattery?["UpdateTime"])
+            ?? int((packBattery?["LifetimeData"] as? [String: Any])?["UpdateTime"])
+            ?? int(root["UpdateTime"])
 
         snap.externalConnected = flag(root["ExternalConnected"])
         snap.isCharging = flag(look([["IsCharging"], ["BatteryData", "IsCharging"]]))

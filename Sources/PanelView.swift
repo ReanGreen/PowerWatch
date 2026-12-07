@@ -118,11 +118,11 @@ struct PanelView: View {
         return f
     }()
 
-    /// 带秒级时间戳，用来直接看出刷新是否活着——数字不变不等于没刷新。
+    /// 直接显示系统下一次刷新数据的时刻，而不是我们自己的轮询节奏。
+    /// 系统的刷新周期靠实测学习（见 PowerModel），所以这个时间是真能兑现的。
     private var headerText: String {
-        let interval = Int(PowerModel.refreshInterval)
-        guard let ts = snap?.timestamp else { return "\(interval) s" }
-        return "\(interval) s · " + Self.clock.string(from: ts)
+        guard let next = model.nextUpdateAt else { return "等待数据" }
+        return "下次更新 " + Self.clock.string(from: next)
     }
 
     private var adapterText: String {

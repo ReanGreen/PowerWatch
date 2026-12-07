@@ -23,7 +23,7 @@ if let bad = CommandLine.arguments.dropFirst().first(where: { $0.hasPrefix("-") 
 // 诊断入口：查询系统登录项的真实状态。
 // SMAppService 的状态只能从 app bundle 内部问，命令行裸二进制问不到。
 if CommandLine.arguments.contains("--login-status") {
-    print("bundle id   com.rean.powerwatch")
+    print("bundle id   com.reangreen.powerwatch")
     print("当前路径    \(Bundle.main.bundlePath)")
     print("登录项状态  \(LoginItem.state.text)")
     if let err = LoginItem.lastError { print("最近错误    \(err)") }
@@ -75,7 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 // 单实例：`open -n` 会开出第二个菜单栏项和第二条 2 s 轮询，
 // 对一个监控功耗的小工具来说，自己变成耗电来源很讽刺。
-let bundleID = Bundle.main.bundleIdentifier ?? "com.rean.powerwatch"
+let bundleID = Bundle.main.bundleIdentifier ?? "com.reangreen.powerwatch"
 if let other = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
     .first(where: { $0.processIdentifier != getpid() }) {
     other.activate()

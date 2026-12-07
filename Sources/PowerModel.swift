@@ -17,25 +17,38 @@ enum PowerState {
     }
 }
 
-/// 2 秒轮询 + 5 秒滑动窗口。
-/// 面板显示瞬时值，状态颜色用窗口内的中位数判定——苹果会主动短时放电
-/// （峰值负载、电池校准、优化充电），单次采样拿来变色会让菜单栏疯狂闪烁。
+/// 轮询 + 5 秒滑动窗口。
+///
+/// 关键事实（实测，非文档）：`PowerTelemetryData` 由系统**每 60 秒聚合刷新一次**，
+/// 相位固定在每分钟的同一秒（如 :47），`UpdateTime` 每次正好 +60。
+/// 所以「面板数字不动」不等于程序没刷新——多数时候是系统还没产出新数据。
+/// 这里从 `UpdateTime` 的差值学习真实周期，并把一次读取对齐到该时刻之后，
+/// 让界面跟系统同步，而不是各走各的 2 秒。
 final class PowerModel: ObservableObject {
 
-    /// 采样间隔。面板文案也读这个常量，避免改了间隔而界面还写「2 s」。
+    /// 快速轮询间隔：用于电源事件（插拔）与状态判定的响应性，不决定数据新鲜度。
     static let refreshInterval: TimeInterval = 2
+
+    /// 系统刷新周期的兜底值；首次观测到两次 UpdateTime 后会被实测值覆盖。
+    static let defaultSystemPeriod: TimeInterval = 60
 
     @Published private(set) var snapshot: PowerSnapshot?
     @Published private(set) var state: PowerState = .unknown
+    /// 系统下一次刷新这批数据的时刻。
+    @Published private(set) var nextUpdateAt: Date?
 
     /// 每次刷新后回调，供菜单栏重绘。
     var onUpdate: (() -> Void)?
 
     private var timer: Timer?
+    private var alignTimer: Timer?
     private var activity: NSObjectProtocol?
     private var history: [(Date, Double)] = []
     private let window: TimeInterval = 5
     private let threshold = 0.3   // W，低于此视为挂空
+
+    private var lastSystemUpdate: Int?
+    private var systemPeriod: TimeInterval = PowerModel.defaultSystemPeriod
 
     func start() {
         // 菜单栏 app 没有窗口，系统会把它判为“不可见”从而降频定时器（App Nap），
@@ -62,6 +75,8 @@ final class PowerModel: ObservableObject {
     func stop() {
         timer?.invalidate()
         timer = nil
+        alignTimer?.invalidate()
+        alignTimer = nil
         if let activity {
             ProcessInfo.processInfo.endActivity(activity)
             self.activity = nil
@@ -75,6 +90,7 @@ final class PowerModel: ObservableObject {
             return
         }
         snapshot = snap
+        updateSystemSchedule(snap)
 
         if let watts = snap.batteryWatts {
             history.append((snap.timestamp, watts))
@@ -93,5 +109,38 @@ final class PowerModel: ObservableObject {
         }
 
         onUpdate?()
+    }
+
+    // MARK: - 与系统刷新节奏对齐
+
+    /// 从 `UpdateTime` 学习系统周期，并安排在系统刷新之后立刻读一次。
+    private func updateSystemSchedule(_ snap: PowerSnapshot) {
+        guard let epochs = snap.telemetryUpdateTime, epochs > 0 else { return }
+
+        if let last = lastSystemUpdate, epochs > last {
+            let delta = TimeInterval(epochs - last)
+            // 只接受合理范围，防止时钟跳变或异常值把周期带偏。
+            if delta >= 5 && delta <= 300 { systemPeriod = delta }
+        }
+
+        // 只在系统真的推进过之后才重排，避免每 2 秒无谓重建定时器。
+        guard epochs != lastSystemUpdate else { return }
+        lastSystemUpdate = epochs
+
+        guard let next = snap.nextUpdateDate(period: systemPeriod) else { return }
+        nextUpdateAt = next
+        scheduleAlignedRead(at: next)
+    }
+
+    private func scheduleAlignedRead(at date: Date) {
+        alignTimer?.invalidate()
+        // +0.5 秒：给系统一点把新数据写进 Registry 的时间；太急会读到上一批。
+        let delay = date.timeIntervalSinceNow + 0.5
+        guard delay > 0.2, delay < 90 else { return }
+
+        let t = Timer(timeInterval: delay, repeats: false) { [weak self] _ in self?.tick() }
+        t.tolerance = 0
+        RunLoop.main.add(t, forMode: .common)
+        alignTimer = t
     }
 }
