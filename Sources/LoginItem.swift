@@ -21,7 +21,7 @@ enum LoginItem {
             case .enabled:          return "已登记，登录时自动启动"
             case .disabled:         return "未登记"
             case .requiresApproval: return "已登记，需在系统设置中批准"
-            case .notFound:         return "系统未识别此 app 的位置"
+            case .notFound:         return "不可用（ad-hoc 签名未被系统接受）"
             }
         }
     }

@@ -52,6 +52,15 @@ struct PowerSnapshot: Equatable {
     var adapterInputVoltageMV: Int? { telemetrySystemVoltageMV ?? adapterVoltageMV }
     var adapterInputCurrentMA: Int? { telemetrySystemCurrentMA ?? adapterCurrentMA }
 
+    /// 带方向的电池功率文本。
+    /// 符号不能省：无符号的 8.9 W 在「充入 8.9 W」和「放出 8.9 W」两种情况下长得完全一样，
+    /// 菜单栏与面板同时显示时极易被读成放电。
+    var batteryPowerText: String {
+        guard let w = batteryWatts else { return "—" }
+        if abs(w) < 0.05 { return "0.0 W" }
+        return String(format: "%+.1f W", w)
+    }
+
     /// 电池净功率：正=充入，负=放出，0=挂空
     var batteryWatts: Double? {
         guard let v = batteryVoltageMV, let a = batteryCurrentMA else { return nil }
@@ -116,7 +125,7 @@ struct PowerSnapshot: Equatable {
         print("输入功率 W      \(adapterWatts.map { String(format: "%.2f", $0) } ?? "—")")
         print("电池电压 mV     \(s(batteryVoltageMV))")
         print("电池电流 mA     \(s(batteryCurrentMA))")
-        print("电池功率 W      \(batteryWatts.map { String(format: "%.2f", $0) } ?? "—")")
+        print("电池功率 W      \(batteryWatts.map { String(format: "%+.2f", $0) } ?? "—")")
         print("系统负载 W      \(systemWatts.map { String(format: "%.2f", $0) } ?? "—")  \(systemLoadIsMeasured ? "(遥测)" : "(推算/上限)")")
         print("遥测 Load mW    \(s(telemetrySystemLoadMW))")
         print("遥测 PowerIn mW \(s(telemetrySystemPowerInMW))")

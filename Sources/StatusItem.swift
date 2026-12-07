@@ -51,10 +51,12 @@ final class StatusItemController: NSObject {
             text = "— W"
         }
 
+        // 与面板同一套语义：充电绿、取电红、挂空灰。
+        // 旧版充电时用 labelColor，和普通文字同色，等于没有状态信号。
         let color: NSColor
         switch model.state {
         case .discharging: color = .systemRed
-        case .charging:    color = .labelColor
+        case .charging:    color = .systemGreen
         case .idle:        color = .secondaryLabelColor
         case .unknown:     color = .tertiaryLabelColor
         }

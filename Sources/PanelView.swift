@@ -10,15 +10,15 @@ final class LoginModel: ObservableObject {
     @Published var canOpenSettings: Bool = false
 
     init() {
-        refreshStatus()
+        refreshStatus(showNotFoundHint: false)
     }
 
     func apply(_ value: Bool) {
         _ = LoginItem.set(value)
-        refreshStatus()
+        refreshStatus(showNotFoundHint: true)
     }
 
-    private func refreshStatus() {
+    private func refreshStatus(showNotFoundHint: Bool) {
         enabled = LoginItem.isEnabled
         switch LoginItem.state {
         case .enabled:
@@ -28,7 +28,9 @@ final class LoginModel: ObservableObject {
             hint = "已登记，需在系统设置里批准"
             canOpenSettings = true
         case .notFound:
-            hint = "系统未识别此 app 的位置，建议移到 ~/Applications"
+            // 没打算用自启的人，不该一开面板就看到一行橙字。
+            // 只有真的点了开关、发现没生效时才提示，并说清真正原因是签名而不是路径。
+            hint = showNotFoundHint ? "登录项不可用：ad-hoc 签名未被系统接受" : nil
             canOpenSettings = false
         case .disabled:
             hint = LoginItem.lastError.map { "设置失败：\($0)" }
@@ -46,9 +48,12 @@ struct PanelView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
+            HStack(spacing: 6) {
                 Text("电源")
                     .font(.system(size: 13, weight: .medium))
+                Text(stateText)
+                    .font(.system(size: 11))
+                    .foregroundColor(stateColor)
                 Spacer()
                 Text(headerText)
                     .font(.system(size: 11, design: .monospaced))
@@ -61,7 +66,7 @@ struct PanelView: View {
 
             divider
 
-            row("电池功率", watts(snap?.batteryWatts), dot: stateColor)
+            row("电池功率", snap?.batteryPowerText ?? "—", dot: stateColor)
             row("电流 / 电压", currentText)
             row("电量", snap?.chargePercent.map { "\($0) %" } ?? "—")
             row("电池温度", snap?.temperatureC.map { String(format: "%.1f ℃", $0) } ?? "—")
@@ -139,12 +144,23 @@ struct PanelView: View {
         return String(format: "%.1f W", value)
     }
 
+    /// 三种状态的配色与系统电池图标的语义对齐：充电绿、取电红、挂空灰。
+    /// 旧版把「充电」画成 secondary 灰色，读起来和「没在动」没区别，是最主要的误读来源。
     private var stateColor: Color {
         switch model.state {
-        case .charging: return .secondary
-        case .idle: return Color(nsColor: .tertiaryLabelColor)
-        case .discharging: return .red
+        case .charging: return Color(nsColor: .systemGreen)
+        case .idle: return Color(nsColor: .secondaryLabelColor)
+        case .discharging: return Color(nsColor: .systemRed)
         case .unknown: return Color(nsColor: .tertiaryLabelColor)
+        }
+    }
+
+    private var stateText: String {
+        switch model.state {
+        case .charging: return "充电中"
+        case .idle: return "挂空"
+        case .discharging: return "取电中"
+        case .unknown: return "—"
         }
     }
 
