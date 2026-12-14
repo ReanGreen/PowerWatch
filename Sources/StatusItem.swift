@@ -8,6 +8,8 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     private let model: PowerModel
     private let login = LoginModel()
     private var outsideClickMonitor: Any?
+    private var keyMonitor: Any?
+    private var screenObserver: NSObjectProtocol?
 
     /// 右键菜单：面板里找退出太隐晦，这里给一个明确的入口。
     private lazy var contextMenu: NSMenu = {
@@ -35,21 +37,23 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         let hosting = NSHostingController(rootView: PanelView(model: model, login: login))
         hosting.sizingOptions = .preferredContentSize
         popover.contentViewController = hosting
-        popover.behavior = .transient
+        // 必须是 applicationDefined：transient 的关闭由 AppKit 判定，它不知道「屏幕」这回事，
+        // 判定权放在我们手里，才能做到「点别的屏不关、点同一块屏才关」。
+        popover.behavior = .applicationDefined
         popover.animates = false
         popover.delegate = self
 
-        // .transient 的「点外面就关」只在应用内部可靠。菜单栏 app 把自己激活成前台后，
-        // 点击 Safari 这类跨应用切换经常收不到关闭事件，面板就挂在那儿挡视线。
-        // 这里再加两道路径，任一生效即可关闭：
-        //   1) 本应用失活（切到别的 app）——不需要任何系统权限；
-        //   2) 全局鼠标按下（点到桌面、别的窗口）——兜底，防止失活通知漏发。
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(applicationDidResignActive),
-            name: NSApplication.didResignActiveNotification,
-            object: nil
-        )
+        // 多屏：面板打开期间，只有落在「面板所在屏」的点击才关闭它；
+        // 其它屏上的任何点击都保留面板。这里没有常驻进程，监听只在打开期间存在。
+        screenObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            // 面板所在屏被拔掉/合并时，窗口会失去所属屏幕，留在原地没有意义。
+            guard let self, self.popover.isShown else { return }
+            if self.panelWindow?.screen == nil { self.popover.performClose(nil) }
+        }
 
         model.onUpdate = { [weak self] in self?.refresh() }
         refresh()
@@ -57,8 +61,24 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
 
     // MARK: - 面板关闭
 
-    @objc private func applicationDidResignActive() {
-        if popover.isShown { popover.performClose(nil) }
+    private var panelWindow: NSWindow? {
+        popover.contentViewController?.view.window
+    }
+
+    private func displayID(of screen: NSScreen) -> CGDirectDisplayID {
+        (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
+    }
+
+    private func screenContaining(_ point: NSPoint) -> NSScreen? {
+        NSScreen.screens.first { NSMouseInRect(point, $0.frame, false) }
+    }
+
+    /// 点击是否应该关闭面板：仅当它落在面板所在的那块屏上。
+    /// 拿不到屏幕信息时按「该关」处理——宁可多关，也不要留一个关不掉的面板。
+    private func shouldDismiss(forClickAt point: NSPoint) -> Bool {
+        guard let panelScreen = panelWindow?.screen,
+              let clickScreen = screenContaining(point) else { return true }
+        return displayID(of: panelScreen) == displayID(of: clickScreen)
     }
 
     private func startOutsideClickMonitor() {
@@ -68,7 +88,9 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         ) { [weak self] _ in
             DispatchQueue.main.async {
                 guard let self, self.popover.isShown else { return }
-                self.popover.performClose(nil)
+                if self.shouldDismiss(forClickAt: NSEvent.mouseLocation) {
+                    self.popover.performClose(nil)
+                }
             }
         }
     }
@@ -80,8 +102,29 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         }
     }
 
+    /// Esc 关闭。全局点击监听收不到我们应用内部的按键，所以用本地监听。
+    private func startKeyMonitor() {
+        stopKeyMonitor()
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, self.popover.isShown else { return event }
+            if event.keyCode == 53 {          // Esc
+                self.popover.performClose(nil)
+                return nil
+            }
+            return event
+        }
+    }
+
+    private func stopKeyMonitor() {
+        if let monitor = keyMonitor {
+            NSEvent.removeMonitor(monitor)
+            keyMonitor = nil
+        }
+    }
+
     func popoverDidClose(_ notification: Notification) {
         stopOutsideClickMonitor()
+        stopKeyMonitor()
     }
 
     private func refresh() {
@@ -154,6 +197,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         if !popover.isShown {
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             startOutsideClickMonitor()
+            startKeyMonitor()
         }
     }
 
