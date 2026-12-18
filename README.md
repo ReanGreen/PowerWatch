@@ -8,7 +8,10 @@ macOS 菜单栏电源监控：系统负载、适配器输入功率、电池充�
 
 ## 下载与安装
 
-从 [Releases](https://github.com/ReanGreen/PowerWatch/releases) 下载 `PowerWatch-0.2.5-macos-arm64.zip`，解压后把 `PowerWatch.app` 拖进「应用程序」。
+从 [Releases](https://github.com/ReanGreen/PowerWatch/releases) 下载最新版本（`PowerWatch-<版本>-macos-arm64.dmg` 或 `.zip`）：
+
+- **`.dmg`（推荐）**：双击挂载，把 `PowerWatch` 拖进旁边的 `Applications` 文件夹，推出磁盘映像
+- **`.zip`**：解压得到 `PowerWatch.app`，自行拖进「应用程序」
 
 - **要求**：Apple Silicon（arm64），macOS 13 或更高
 - **未签名（ad-hoc）**：首次打开会被 Gatekeeper 拦下，右键点图标选「打开」，确认一次即可
