@@ -55,9 +55,12 @@ struct PanelView: View {
                     .font(.system(size: 11))
                     .foregroundColor(stateColor)
                 Spacer()
-                Text(headerText)
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundColor(.secondary)
+                // 倒计时需要每秒走字。TimelineView 只在面板可见时驱动它，关掉即停，不需要额外定时器。
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    Text(countdownText(at: context.date))
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundColor(.secondary)
+                }
             }
             .padding(.bottom, 10)
 
@@ -112,17 +115,13 @@ struct PanelView: View {
 
     // MARK: - 文案
 
-    private static let clock: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "HH:mm:ss"
-        return f
-    }()
-
-    /// 直接显示系统下一次刷新数据的时刻，而不是我们自己的轮询节奏。
-    /// 系统的刷新周期靠实测学习（见 PowerModel），所以这个时间是真能兑现的。
-    private var headerText: String {
+    /// 距离系统下一次刷新还有多少秒。下一次的时刻由 PowerModel 按实测周期给出；
+    /// 面板可见时由 TimelineView 每秒重算，不可见时不跑。
+    private func countdownText(at now: Date) -> String {
         guard let next = model.nextUpdateAt else { return "等待数据" }
-        return "下次更新 " + Self.clock.string(from: next)
+        let remaining = next.timeIntervalSince(now)
+        if remaining <= 0 { return "即将更新" }
+        return "\(Int(ceil(remaining))) 秒后更新"
     }
 
     private var adapterText: String {
