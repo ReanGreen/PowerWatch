@@ -134,7 +134,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         if let load = model.snapshot?.systemWatts {
             text = String(format: "%.1f W", load)
         } else {
-            text = "— W"
+            text = "- W"
         }
 
         // 与面板同一套语义（充电绿、取电红、挂空灰），但**大幅降饱和**：

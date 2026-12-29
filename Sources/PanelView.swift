@@ -65,16 +65,16 @@ struct PanelView: View {
             .padding(.bottom, 10)
 
             row("适配器", adapterText)
-            row("系统负载", watts(snap?.systemWatts), note: snap?.systemLoadIsMeasured == true ? "遥测" : "推算")
+            row("系统负载", watts(snap?.systemWatts), note: systemLoadNote)
 
             divider
 
-            row("电池功率", snap?.batteryPowerText ?? "—", dot: stateColor)
+            row("电池功率", snap?.batteryPowerText ?? "-", dot: stateColor)
             row("电流 / 电压", currentText)
-            row("电量", snap?.chargePercent.map { "\($0) %" } ?? "—")
-            row("电池温度", snap?.temperatureC.map { String(format: "%.1f ℃", $0) } ?? "—")
-            row("限充原因", snap?.chargingReasonText ?? "—")
-                .help("原始码 NotChargingReason = \(snap?.notChargingReason.map { "\($0)" } ?? "—")")
+            row("电量", snap?.chargePercent.map { "\($0) %" } ?? "-")
+            row("电池温度", snap?.temperatureC.map { String(format: "%.1f ℃", $0) } ?? "-")
+            row("限充原因", snap?.chargingReasonText ?? "-")
+                .help("原始码 NotChargingReason = \(snap?.notChargingReason.map { "\($0)" } ?? "-")")
 
             divider
 
@@ -134,13 +134,19 @@ struct PanelView: View {
     }
 
     private var currentText: String {
-        guard let s = snap, let v = s.batteryVoltageMV, let a = s.batteryCurrentMA else { return "—" }
-        return String(format: "%d mA · %.2f V", a, Double(v) / 1000)
+        guard let s = snap, let v = s.batteryVoltageMV, s.batteryCurrentMA != nil else { return "-" }
+        return s.batteryCurrentText + String(format: " · %.2f V", Double(v) / 1000)
     }
 
     private func watts(_ value: Double?) -> String {
-        guard let value else { return "—" }
+        guard let value else { return "-" }
         return String(format: "%.1f W", value)
+    }
+
+    /// 系统负载无有效数值时不带来源标注，避免出现「- 推算」这种自相矛盾的组合。
+    private var systemLoadNote: String? {
+        guard let s = snap, s.systemWatts != nil else { return nil }
+        return s.systemLoadIsMeasured ? "遥测" : "推算"
     }
 
     /// 三种状态的配色与系统电池图标的语义对齐：充电绿、取电红、挂空灰。
@@ -159,7 +165,7 @@ struct PanelView: View {
         case .charging: return "充电中"
         case .idle: return "挂空"
         case .discharging: return "取电中"
-        case .unknown: return "—"
+        case .unknown: return "-"
         }
     }
 

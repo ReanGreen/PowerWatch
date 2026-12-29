@@ -2,7 +2,7 @@ import Foundation
 import IOKit
 
 /// 一次电源快照。所有字段都可为空：字段名和层级会随 macOS 版本变化，
-/// 缺字段时界面显示 "—"，而不是让整个程序失效。
+/// 缺字段时界面显示 "-"，而不是让整个程序失效。
 struct PowerSnapshot: Equatable {
     var timestamp: Date = Date()
 
@@ -55,12 +55,28 @@ struct PowerSnapshot: Equatable {
     var adapterInputCurrentMA: Int? { telemetrySystemCurrentMA ?? adapterCurrentMA }
 
     /// 带方向的电池功率文本。
-    /// 符号不能省：无符号的 8.9 W 在「充入 8.9 W」和「放出 8.9 W」两种情况下长得完全一样，
-    /// 菜单栏与面板同时显示时极易被读成放电。
+    /// 充电加 `+`，取电（放电）与挂空不加符号——方向由状态颜色与面板标题给出，
+    /// 取电时再写负号是多余的，反而容易被读成「负功率」。
     var batteryPowerText: String {
-        guard let w = batteryWatts else { return "—" }
-        if abs(w) < 0.05 { return "0.0 W" }
-        return String(format: "%+.1f W", w)
+        guard let w = batteryWatts else { return "-" }
+        if abs(w) < 0.05 {
+            // 未插电时读数停在 0 附近只可能是系统数据尚未刷新（运行中的机器不可能零功耗），
+            // 这时显示 0.0 W 就是错误数值，改为 -。插电挂空才是真正的 0.0 W。
+            return externalConnected ? "0.0 W" : "-"
+        }
+        if w > 0 {
+            return String(format: "+%.1f W", w)
+        }
+        return String(format: "%.1f W", abs(w))
+    }
+
+    /// 电池电流文本，与 batteryPowerText 同一套方向规则：
+    /// 充电带 `+`，取电（放电）不带负号，0 显示 `0 mA`。
+    var batteryCurrentText: String {
+        guard let a = batteryCurrentMA else { return "-" }
+        if a == 0 { return "0 mA" }
+        if a > 0 { return String(format: "+%d mA", a) }
+        return String(format: "%d mA", abs(a))
     }
 
     /// 电池净功率：正=充入，负=放出，0=挂空
@@ -73,15 +89,20 @@ struct PowerSnapshot: Equatable {
     /// 1) 插电且有遥测 → 直接用 SystemLoad（实测）；
     /// 2) 插电无遥测 → 输入 − 电池净功率（推算，是上限估算）；
     /// 3) 未插电 → 电池放电功率。
-    /// 插电但既无遥测也无适配器读数时返回 nil（显示 "—"），不再靠符号翻转瞎猜。
+    /// 插电但既无遥测也无适配器读数时返回 nil（显示 "-"），不再靠符号翻转瞎猜。
     var systemWatts: Double? {
         if externalConnected {
             if let mw = telemetrySystemLoadMW, mw > 0 { return Double(mw) / 1000 }
             guard let a = adapterWatts, let b = batteryWatts else { return nil }
             return a - b
         }
-        guard let b = batteryWatts, b <= 0 else { return nil }
-        return -b
+        guard let b = batteryWatts, b < 0 else { return nil }
+        // 未插电时电池电流可能仍为 0（满电挂空的残留值，系统功率数据 60 秒才刷新一批）。
+        // 运行中的机器不可能零功耗，此时读数是陈旧的：直接取负还会得到 IEEE 负零 -0.0，
+        // 格式化成「-0.0 W」。与 batteryPowerText 同一阈值，格式化后会是 0.0 W 的读数视为无效，
+        // 返回 nil（界面显示 -），而不是给出错误数值。
+        let load = -b
+        return load >= 0.05 ? load : nil
     }
 
     /// 菜单栏那个数字是实测还是推算。
@@ -123,7 +144,7 @@ struct PowerSnapshot: Equatable {
     }
 
     func dump() {
-        func s(_ v: Any?) -> String { v.map { "\($0)" } ?? "—" }
+        func s(_ v: Any?) -> String { v.map { "\($0)" } ?? "-" }
         print("时间            \(timestamp)")
         print("外部供电        \(externalConnected ? "是" : "否")")
         print("适配器协商 V    \(s(adapterVoltageMV))  mV")
@@ -131,11 +152,11 @@ struct PowerSnapshot: Equatable {
         print("适配器额定 W    \(s(adapterRatedWatts))")
         print("实测输入 V      \(s(adapterInputVoltageMV))  mV")
         print("实测输入 mA     \(s(adapterInputCurrentMA))")
-        print("输入功率 W      \(adapterWatts.map { String(format: "%.2f", $0) } ?? "—")")
+        print("输入功率 W      \(adapterWatts.map { String(format: "%.2f", $0) } ?? "-")")
         print("电池电压 mV     \(s(batteryVoltageMV))")
         print("电池电流 mA     \(s(batteryCurrentMA))")
-        print("电池功率 W      \(batteryWatts.map { String(format: "%+.2f", $0) } ?? "—")")
-        print("系统负载 W      \(systemWatts.map { String(format: "%.2f", $0) } ?? "—")  \(systemLoadIsMeasured ? "(遥测)" : "(推算/上限)")")
+        print("电池功率 W      \(batteryWatts.map { String(format: "%+.2f", $0) } ?? "-")")
+        print("系统负载 W      \(systemWatts.map { String(format: "%.2f", $0) } ?? "-")  \(systemLoadIsMeasured ? "(遥测)" : "(推算/上限)")")
         print("遥测 Load mW    \(s(telemetrySystemLoadMW))")
         print("遥测 PowerIn mW \(s(telemetrySystemPowerInMW))")
         if let t = telemetryUpdateTime {
@@ -149,7 +170,7 @@ struct PowerSnapshot: Equatable {
         print("循环次数        \(s(cycleCount))")
         print("设计容量 mAh    \(s(designCapacityMAh))")
         print("满电容量 mAh    \(s(fullCapacityMAh))")
-        print("电池温度 C      \(temperatureC.map { String(format: "%.2f", $0) } ?? "—")")
+        print("电池温度 C      \(temperatureC.map { String(format: "%.2f", $0) } ?? "-")")
         print("未充电原因码    \(s(notChargingReason))")
         print("慢充原因码      \(s(slowChargingReason))")
         print("温度限充        \(s(thermallyLimited))")
